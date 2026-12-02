@@ -1,5 +1,6 @@
 package uk.gov.hmcts.cp.notification.sender;
 
+import static java.util.Optional.empty;
 import static java.lang.String.format;
 import static org.slf4j.LoggerFactory.getLogger;
 import static uk.gov.hmcts.cp.notification.logging.LogField.CHANNEL;
@@ -16,6 +17,7 @@ import uk.gov.hmcts.cp.notification.logging.CallOutcome;
 import uk.gov.hmcts.cp.notification.logging.Channel;
 import uk.gov.hmcts.cp.notification.logging.Dependency;
 import uk.gov.hmcts.cp.notification.logging.Operation;
+import uk.gov.hmcts.cp.notification.metrics.NotifyGatewayMetrics;
 
 import java.util.UUID;
 
@@ -30,6 +32,7 @@ public class EmailSender {
 
     private final SendEmailRequestMapper sendEmailRequestMapper;
     private final EmailClientFactory emailClientFactory;
+    private final NotifyGatewayMetrics notifyGatewayMetrics;
 
     public SendResult sendEmail(final SendEmailCommand command, final Attachment attachment) {
         final SendEmailRequest request = sendEmailRequestMapper.requestFor(command, attachment);
@@ -47,6 +50,8 @@ public class EmailSender {
                 .addKeyValue(CHANNEL, Channel.EMAIL.getFieldValue())
                 .addKeyValue(OUTCOME, CallOutcome.SUCCEEDED.getFieldValue())
                 .log(message);
+        notifyGatewayMetrics.recordDependencyCall(
+                dependency, Operation.SEND, Channel.EMAIL, CallOutcome.SUCCEEDED, empty());
         return sendResult;
     }
 }

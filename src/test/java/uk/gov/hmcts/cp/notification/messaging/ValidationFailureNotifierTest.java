@@ -1,6 +1,7 @@
 package uk.gov.hmcts.cp.notification.messaging;
 
 import ch.qos.logback.classic.spi.ILoggingEvent;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
@@ -21,6 +22,7 @@ import tools.jackson.databind.json.JsonMapper;
 import uk.gov.hmcts.cp.notification.command.SendEmailCommand;
 import uk.gov.hmcts.cp.notification.command.SendLetterCommand;
 import uk.gov.hmcts.cp.notification.logging.CapturedLogs;
+import uk.gov.hmcts.cp.notification.metrics.NotifyGatewayMetrics;
 import uk.gov.hmcts.cp.notification.result.NotificationValidationFailedEvent;
 import uk.gov.hmcts.cp.notification.result.ResultEvent;
 import uk.gov.hmcts.cp.notification.result.ResultEventPublisher;
@@ -60,6 +62,7 @@ class ValidationFailureNotifierTest {
     private ResultEventPublisher resultEventPublisher;
 
     private ValidationFailureNotifier notifier;
+    private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
 
     @BeforeAll
     static void createValidator() {
@@ -74,7 +77,7 @@ class ValidationFailureNotifierTest {
 
     @BeforeEach
     void createNotifierWithMockedPublisher() {
-        notifier = new ValidationFailureNotifier(resultEventPublisher);
+        notifier = new ValidationFailureNotifier(resultEventPublisher, new NotifyGatewayMetrics(meterRegistry));
     }
 
     @Test
@@ -176,6 +179,20 @@ class ValidationFailureNotifierTest {
     }
 
     @Test
+    void should_count_a_rejected_request_by_its_reply_queue_and_reason() {
+        final Set<ConstraintViolation<SendLetterCommand>> violations =
+                validator.validate(aSendLetterCommand().letterUrl(null).build());
+
+        notifier.notifyValidationFailed(REPLY_QUEUE, LETTER, violations, ORIGINAL_PAYLOAD);
+
+        final double rejections = meterRegistry.get("ng.notifications.outcome")
+                .tags("reply_queue", REPLY_QUEUE, "outcome", "rejected",
+                        "reason", "invalid-request", "channel", "letter")
+                .counter().count();
+        assertThat(rejections).isEqualTo(1.0);
+    }
+
+    @Test
     void should_not_log_the_rejection_when_it_could_not_be_published() {
         final String payload = "this is not json";
         final JacksonException failure = readFailure(payload, SendEmailCommand.class);
@@ -190,6 +207,7 @@ class ValidationFailureNotifierTest {
         }
 
         assertThat(loggingEvents).isEmpty();
+        assertThat(meterRegistry.find("ng.notifications.outcome").counters()).isEmpty();
     }
 
     private ILoggingEvent onlyEventIn(final CapturedLogs capturedLogs) {

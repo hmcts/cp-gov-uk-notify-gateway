@@ -137,6 +137,13 @@ management:
         # flip on per-environment via OTEL_METRICS_ENABLED without a redeploy.
         enabled: ${OTEL_METRICS_ENABLED:false}
         url: ${OTEL_METRICS_URL:http://localhost:4318/v1/metrics}
+        # Application Insights wants a value per interval, not a running total (Micrometer's OTLP default is
+        # cumulative), and one point per meter per minute keeps ingestion in line with the framework's metrics.
+        aggregation-temporality: ${OTEL_METRICS_AGGREGATION_TEMPORALITY:delta}
+        step: ${OTEL_METRICS_STEP:60s}
+  # service.name comes from spring.application.name (it becomes cloud_RoleName in Application Insights). The collector
+  # adds the Kubernetes namespace (which tells stacks apart), cluster and environment. Further resource attributes can be
+  # set with the standard OTEL_RESOURCE_ATTRIBUTES; the exporter copies them into each metric's customDimensions.
 
 logging:
   level:

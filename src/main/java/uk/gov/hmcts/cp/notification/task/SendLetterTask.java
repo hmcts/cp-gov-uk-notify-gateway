@@ -1,5 +1,6 @@
 package uk.gov.hmcts.cp.notification.task;
 
+import static java.util.Optional.empty;
 import static java.lang.String.format;
 import static java.util.List.copyOf;
 import static java.util.Optional.of;
@@ -29,6 +30,7 @@ import uk.gov.hmcts.cp.notification.logging.OutcomeReason;
 import uk.gov.hmcts.cp.notification.logging.OutcomeReasonClassifier;
 import uk.gov.hmcts.cp.notification.material.MaterialAttachmentDownloader;
 import uk.gov.hmcts.cp.notification.material.MaterialAttachmentException;
+import uk.gov.hmcts.cp.notification.metrics.NotifyGatewayMetrics;
 import uk.gov.hmcts.cp.notification.sender.GovNotifyClient;
 import uk.gov.hmcts.cp.notification.sender.GovNotifyException;
 import uk.gov.hmcts.cp.notification.sender.GovNotifyFailureClassifier;
@@ -63,6 +65,7 @@ public class SendLetterTask implements ExecutableTask {
     private final GovNotifyFailureClassifier govNotifyFailureClassifier;
     private final FailureReasonClassifier failureReasonClassifier;
     private final OutcomeReasonClassifier outcomeReasonClassifier;
+    private final NotifyGatewayMetrics notifyGatewayMetrics;
     private final List<Long> retryDurationsSecs;
 
     public SendLetterTask(
@@ -76,6 +79,7 @@ public class SendLetterTask implements ExecutableTask {
             final GovNotifyFailureClassifier govNotifyFailureClassifier,
             final FailureReasonClassifier failureReasonClassifier,
             final OutcomeReasonClassifier outcomeReasonClassifier,
+            final NotifyGatewayMetrics notifyGatewayMetrics,
             @Value("${cp.notification.retry.letter-durations-secs}") final List<Long> retryDurationsSecs) {
         this.materialAttachmentDownloader = materialAttachmentDownloader;
         this.govNotifyClient = govNotifyClient;
@@ -87,6 +91,7 @@ public class SendLetterTask implements ExecutableTask {
         this.govNotifyFailureClassifier = govNotifyFailureClassifier;
         this.failureReasonClassifier = failureReasonClassifier;
         this.outcomeReasonClassifier = outcomeReasonClassifier;
+        this.notifyGatewayMetrics = notifyGatewayMetrics;
         this.retryDurationsSecs = copyOf(retryDurationsSecs);
     }
 
@@ -187,6 +192,8 @@ public class SendLetterTask implements ExecutableTask {
                 .addKeyValue(CHANNEL, LETTER.getFieldValue())
                 .addKeyValue(OUTCOME, CallOutcome.SUCCEEDED.getFieldValue())
                 .log(message);
+        notifyGatewayMetrics.recordDependencyCall(
+                Dependency.GOV_UK_NOTIFY, Operation.SEND, LETTER, CallOutcome.SUCCEEDED, empty());
     }
 
     /** {@code failureReason} says why when Gov.Notify gave no HTTP response, so the outage alert can count it. */
@@ -204,6 +211,8 @@ public class SendLetterTask implements ExecutableTask {
         statusCode.ifPresent(code -> loggingEventBuilder.addKeyValue(STATUS_CODE, code));
         failureReason.ifPresent(reason -> loggingEventBuilder.addKeyValue(REASON, reason.getFieldValue()));
         loggingEventBuilder.log(message);
+        notifyGatewayMetrics.recordDependencyCall(
+                Dependency.GOV_UK_NOTIFY, Operation.SEND, LETTER, CallOutcome.PERMANENT_FAILURE, failureReason);
     }
 
     private void logDownloadFailedPermanently(
@@ -218,6 +227,8 @@ public class SendLetterTask implements ExecutableTask {
                 .addKeyValue(OUTCOME, CallOutcome.PERMANENT_FAILURE.getFieldValue());
         statusCode.ifPresent(code -> loggingEventBuilder.addKeyValue(STATUS_CODE, code));
         loggingEventBuilder.log(message);
+        notifyGatewayMetrics.recordDependencyCall(
+                Dependency.MATERIAL, Operation.DOWNLOAD, LETTER, CallOutcome.PERMANENT_FAILURE, empty());
     }
 
     @Override

@@ -12,6 +12,7 @@ import static uk.gov.hmcts.cp.notification.logging.CapturedLogs.captureLogsOf;
 import static uk.gov.hmcts.cp.notification.logging.Dependency.MICROSOFT_365;
 
 import ch.qos.logback.classic.spi.ILoggingEvent;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -21,6 +22,7 @@ import org.slf4j.event.KeyValuePair;
 
 import uk.gov.hmcts.cp.notification.command.SendEmailCommand;
 import uk.gov.hmcts.cp.notification.logging.CapturedLogs;
+import uk.gov.hmcts.cp.notification.metrics.NotifyGatewayMetrics;
 
 import java.util.HashMap;
 import java.util.List;
@@ -36,10 +38,11 @@ class EmailSenderTest {
     private EmailClient emailClient;
 
     private EmailSender emailSender;
+    private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
 
     @BeforeEach
     void createEmailSenderWithMockedClients() {
-        emailSender = new EmailSender(sendEmailRequestMapper, emailClientFactory);
+        emailSender = new EmailSender(sendEmailRequestMapper, emailClientFactory, new NotifyGatewayMetrics(meterRegistry));
     }
 
     @Test
@@ -72,6 +75,25 @@ class EmailSenderTest {
         assertThat(fields.get("operation")).isEqualTo("send");
         assertThat(fields.get("channel")).isEqualTo("email");
         assertThat(fields.get("outcome")).isEqualTo("succeeded");
+    }
+
+    @Test
+    void should_count_the_send_as_a_succeeded_call_to_the_dependency_of_the_client_that_took_it() {
+        final SendEmailCommand command = aSendEmailCommand().build();
+        final Attachment attachment = aFileAttachment();
+        final SendEmailRequest request = aSendEmailRequest().build();
+        when(sendEmailRequestMapper.requestFor(command, attachment)).thenReturn(request);
+        when(emailClientFactory.selectFor(request)).thenReturn(emailClient);
+        when(emailClient.send(request)).thenReturn(aSendResult().reference("ref-1").build());
+        when(emailClient.dependency()).thenReturn(MICROSOFT_365);
+
+        emailSender.sendEmail(command, attachment);
+
+        final double sends = meterRegistry.get("ng.dependency.calls")
+                .tags("dependency", "microsoft-365", "operation", "send", "channel", "email",
+                        "outcome", "succeeded", "reason", "none")
+                .counter().count();
+        assertThat(sends).isEqualTo(1.0);
     }
 
     private ILoggingEvent onlyEventIn(final CapturedLogs capturedLogs) {
