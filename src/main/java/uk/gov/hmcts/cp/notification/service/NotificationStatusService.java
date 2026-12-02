@@ -17,6 +17,7 @@ import org.springframework.transaction.annotation.Transactional;
 import uk.gov.hmcts.cp.notification.logging.Channel;
 import uk.gov.hmcts.cp.notification.logging.NotificationOutcome;
 import uk.gov.hmcts.cp.notification.logging.OutcomeReason;
+import uk.gov.hmcts.cp.notification.metrics.NotifyGatewayMetrics;
 import uk.gov.hmcts.cp.notification.persistence.NotificationEntity;
 import uk.gov.hmcts.cp.notification.persistence.NotificationRepository;
 import uk.gov.hmcts.cp.notification.result.NotificationFailedEvent;
@@ -40,6 +41,7 @@ public class NotificationStatusService {
     private final NotificationRepository notificationRepository;
     private final Clock clock;
     private final ResultEventPublisher resultEventPublisher;
+    private final NotifyGatewayMetrics notifyGatewayMetrics;
 
     @Transactional
     public void markSent(final UUID notificationId, final NotificationEmailDetails emailDetails) {
@@ -142,6 +144,7 @@ public class NotificationStatusService {
                 .addKeyValue(OUTCOME_REASON, outcomeReasonName)
                 .addKeyValue(NOTIFICATION_CHANNEL, channelName)
                 .log(message);
+        notifyGatewayMetrics.recordNotificationOutcome(replyQueue, NotificationOutcome.FAILED, outcomeReason, channel);
     }
 
     private static NotificationSentEvent.NotificationSentEventBuilder sentEvent(final NotificationEntity notification) {

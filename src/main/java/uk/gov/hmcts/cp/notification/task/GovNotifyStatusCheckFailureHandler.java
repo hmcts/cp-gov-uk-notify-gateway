@@ -22,6 +22,7 @@ import uk.gov.hmcts.cp.notification.logging.FailureReasonClassifier;
 import uk.gov.hmcts.cp.notification.logging.Operation;
 import uk.gov.hmcts.cp.notification.logging.OutcomeReason;
 import uk.gov.hmcts.cp.notification.logging.OutcomeReasonClassifier;
+import uk.gov.hmcts.cp.notification.metrics.NotifyGatewayMetrics;
 import uk.gov.hmcts.cp.notification.sender.GovNotifyException;
 import uk.gov.hmcts.cp.notification.sender.GovNotifyFailureClassifier;
 import uk.gov.hmcts.cp.notification.service.NotificationFailure;
@@ -45,18 +46,21 @@ public class GovNotifyStatusCheckFailureHandler {
     private final OutcomeReasonClassifier outcomeReasonClassifier;
     private final TransientFailurePolicy failurePolicy;
     private final FailedNotificationRecorder failedNotificationRecorder;
+    private final NotifyGatewayMetrics notifyGatewayMetrics;
 
     public GovNotifyStatusCheckFailureHandler(
             final GovNotifyFailureClassifier govNotifyFailureClassifier,
             final FailureReasonClassifier failureReasonClassifier,
             final OutcomeReasonClassifier outcomeReasonClassifier,
             final TransientFailurePolicy failurePolicy,
-            final FailedNotificationRecorder failedNotificationRecorder) {
+            final FailedNotificationRecorder failedNotificationRecorder,
+            final NotifyGatewayMetrics notifyGatewayMetrics) {
         this.govNotifyFailureClassifier = govNotifyFailureClassifier;
         this.failureReasonClassifier = failureReasonClassifier;
         this.outcomeReasonClassifier = outcomeReasonClassifier;
         this.failurePolicy = failurePolicy;
         this.failedNotificationRecorder = failedNotificationRecorder;
+        this.notifyGatewayMetrics = notifyGatewayMetrics;
     }
 
     public ExecutionInfo statusCheckFailed(
@@ -111,5 +115,7 @@ public class GovNotifyStatusCheckFailureHandler {
         httpStatusCode.ifPresent(code -> loggingEventBuilder.addKeyValue(STATUS_CODE, code));
         failureReason.ifPresent(reason -> loggingEventBuilder.addKeyValue(REASON, reason.getFieldValue()));
         loggingEventBuilder.log(message);
+        notifyGatewayMetrics.recordDependencyCall(
+                Dependency.GOV_UK_NOTIFY, Operation.STATUS_CHECK, channel, CallOutcome.PERMANENT_FAILURE, failureReason);
     }
 }

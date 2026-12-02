@@ -1,7 +1,10 @@
 package uk.gov.hmcts.cp.notification.integration.testdata;
 
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+
 import uk.gov.hmcts.cp.notification.logging.FailureReasonClassifier;
 import uk.gov.hmcts.cp.notification.logging.OutcomeReasonClassifier;
+import uk.gov.hmcts.cp.notification.metrics.NotifyGatewayMetrics;
 import uk.gov.hmcts.cp.notification.sender.GovNotifyFailureClassifier;
 import uk.gov.hmcts.cp.notification.service.NotificationStatusService;
 import uk.gov.hmcts.cp.notification.task.FailedNotificationRecorder;
@@ -33,7 +36,8 @@ public final class TransientFailurePolicyFactory {
                 taskRetrySchedule,
                 failedNotificationRecorder,
                 new FailureReasonClassifier(),
-                new OutcomeReasonClassifier());
+                new OutcomeReasonClassifier(),
+                new NotifyGatewayMetrics(new SimpleMeterRegistry()));
     }
 
     public static GovNotifyStatusCheckFailureHandler aStatusCheckFailureHandler(
@@ -47,6 +51,7 @@ public final class TransientFailurePolicyFactory {
                 new FailureReasonClassifier(),
                 new OutcomeReasonClassifier(),
                 transientFailurePolicy,
-                failedNotificationRecorder);
+                failedNotificationRecorder,
+                new NotifyGatewayMetrics(new SimpleMeterRegistry()));
     }
 }

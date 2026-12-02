@@ -3,6 +3,7 @@ package uk.gov.hmcts.cp.notification.task;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import com.azure.core.http.HttpResponse;
 import com.azure.storage.blob.models.BlobStorageException;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import jakarta.json.Json;
 import jakarta.json.JsonObject;
 import jakarta.json.JsonObjectBuilder;
@@ -32,6 +33,7 @@ import uk.gov.hmcts.cp.notification.blob.PermanentBlobException;
 import uk.gov.hmcts.cp.notification.command.SendEmailCommand;
 import uk.gov.hmcts.cp.notification.material.MaterialAttachmentDownloader;
 import uk.gov.hmcts.cp.notification.material.MaterialAttachmentException;
+import uk.gov.hmcts.cp.notification.metrics.NotifyGatewayMetrics;
 import uk.gov.hmcts.cp.notification.sender.Attachment;
 import uk.gov.hmcts.cp.notification.sender.EmailSender;
 import uk.gov.hmcts.cp.notification.sender.GovNotifyException;
@@ -113,6 +115,7 @@ class SendEmailTaskTest {
     private ArgumentCaptor<ExecutionInfo> executionInfoCaptor;
     @Captor
     private ArgumentCaptor<NotificationFailure> notificationFailureCaptor;
+    private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
 
     @BeforeEach
     void createTaskWithLegacyEmailRetryDurations() {
@@ -122,7 +125,8 @@ class SendEmailTaskTest {
                 aTransientFailurePolicy(statusService, taskRetrySchedule),
                 aFailedNotificationRecorder(statusService, taskRetrySchedule), taskRetrySchedule,
                 executionService, objectMapper, new CpTaskFactory(objectMapper, clock), govNotifyFailureClassifier,
-                new FailureReasonClassifier(), new OutcomeReasonClassifier(), LEGACY_EMAIL_RETRY_DURATIONS);
+                new FailureReasonClassifier(), new OutcomeReasonClassifier(), new NotifyGatewayMetrics(meterRegistry),
+                LEGACY_EMAIL_RETRY_DURATIONS);
     }
 
     @BeforeEach

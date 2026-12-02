@@ -1,6 +1,7 @@
 package uk.gov.hmcts.cp.notification.service;
 
 import ch.qos.logback.classic.spi.ILoggingEvent;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -10,6 +11,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.slf4j.event.KeyValuePair;
 
 import uk.gov.hmcts.cp.notification.logging.CapturedLogs;
+import uk.gov.hmcts.cp.notification.metrics.NotifyGatewayMetrics;
 import uk.gov.hmcts.cp.notification.persistence.NotificationEntity;
 import uk.gov.hmcts.cp.notification.persistence.NotificationRepository;
 import uk.gov.hmcts.cp.notification.result.NotificationFailedEvent;
@@ -60,10 +62,12 @@ class NotificationStatusServiceTest {
             "Your NCES extract", "Please find your report attached.", "noreply@justice.gov.uk");
 
     private NotificationStatusService service;
+    private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
 
     @BeforeEach
     void createServiceWithMockedCollaborators() {
-        service = new NotificationStatusService(notificationRepository, clock, resultEventPublisher);
+        service = new NotificationStatusService(
+                notificationRepository, clock, resultEventPublisher, new NotifyGatewayMetrics(meterRegistry));
     }
 
     @Test
@@ -229,6 +233,23 @@ class NotificationStatusServiceTest {
         assertThat(fields.get("notificationOutcome")).isEqualTo("failed");
         assertThat(fields.get("outcomeReason")).isEqualTo("provider-rejected");
         assertThat(fields.get("notificationChannel")).isEqualTo("email");
+    }
+
+    @Test
+    void counts_a_failed_notification_by_its_reply_queue_and_outcome_reason() {
+        final UUID id = UUID.fromString("5a7e1c2d-3b4f-4e6a-9c8d-1f2e3d4c5b6a");
+        when(notificationRepository.findById(id)).thenReturn(Optional.of(aNotificationEntity()
+                .notificationId(id)
+                .resultQueue("sjp-notification-result")
+                .build()));
+
+        service.markFailed(new NotificationFailure(id, EMAIL, 400, "provider rejected the send", PROVIDER_REJECTED));
+
+        final double failures = meterRegistry.get("ng.notifications.outcome")
+                .tags("reply_queue", "sjp-notification-result", "outcome", "failed",
+                        "reason", "provider-rejected", "channel", "email")
+                .counter().count();
+        assertThat(failures).isEqualTo(1.0);
     }
 
     @Test
