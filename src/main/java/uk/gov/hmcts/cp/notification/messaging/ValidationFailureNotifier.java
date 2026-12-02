@@ -10,6 +10,7 @@ import tools.jackson.core.JacksonException;
 import uk.gov.hmcts.cp.notification.logging.Channel;
 import uk.gov.hmcts.cp.notification.logging.NotificationOutcome;
 import uk.gov.hmcts.cp.notification.logging.OutcomeReason;
+import uk.gov.hmcts.cp.notification.metrics.NotifyGatewayMetrics;
 import uk.gov.hmcts.cp.notification.result.NotificationValidationFailedEvent;
 import uk.gov.hmcts.cp.notification.result.ResultEventPublisher;
 
@@ -50,6 +51,7 @@ public class ValidationFailureNotifier {
     private final Logger logger = getLogger(ValidationFailureNotifier.class);
 
     private final ResultEventPublisher resultEventPublisher;
+    private final NotifyGatewayMetrics notifyGatewayMetrics;
 
     public <T> void notifyValidationFailed(
             final String replyQueue, final Channel channel, final Set<ConstraintViolation<T>> violations,
@@ -79,6 +81,8 @@ public class ValidationFailureNotifier {
                 .addKeyValue(OUTCOME_REASON, outcomeReasonName)
                 .addKeyValue(NOTIFICATION_CHANNEL, channelName)
                 .log(message);
+        notifyGatewayMetrics.recordNotificationOutcome(
+                replyQueue, NotificationOutcome.REJECTED, outcomeReason, channel);
     }
 
     private void publish(final String replyQueue, final String details, final String originalPayload) {

@@ -22,6 +22,7 @@ import uk.gov.hmcts.cp.notification.logging.FailureReasonClassifier;
 import uk.gov.hmcts.cp.notification.logging.Operation;
 import uk.gov.hmcts.cp.notification.logging.OutcomeReason;
 import uk.gov.hmcts.cp.notification.logging.OutcomeReasonClassifier;
+import uk.gov.hmcts.cp.notification.metrics.NotifyGatewayMetrics;
 import uk.gov.hmcts.cp.notification.service.NotificationFailure;
 import uk.gov.hmcts.cp.taskmanager.domain.ExecutionInfo;
 
@@ -44,16 +45,19 @@ public class TransientFailurePolicy {
     private final FailedNotificationRecorder failedNotificationRecorder;
     private final FailureReasonClassifier failureReasonClassifier;
     private final OutcomeReasonClassifier outcomeReasonClassifier;
+    private final NotifyGatewayMetrics notifyGatewayMetrics;
 
     public TransientFailurePolicy(
             final TaskRetrySchedule taskRetrySchedule,
             final FailedNotificationRecorder failedNotificationRecorder,
             final FailureReasonClassifier failureReasonClassifier,
-            final OutcomeReasonClassifier outcomeReasonClassifier) {
+            final OutcomeReasonClassifier outcomeReasonClassifier,
+            final NotifyGatewayMetrics notifyGatewayMetrics) {
         this.taskRetrySchedule = taskRetrySchedule;
         this.failedNotificationRecorder = failedNotificationRecorder;
         this.failureReasonClassifier = failureReasonClassifier;
         this.outcomeReasonClassifier = outcomeReasonClassifier;
+        this.notifyGatewayMetrics = notifyGatewayMetrics;
     }
 
     public ExecutionInfo retryOrFail(
@@ -157,6 +161,8 @@ public class TransientFailurePolicy {
         httpStatusCode.ifPresent(code -> loggingEventBuilderWithFields.addKeyValue(STATUS_CODE, code));
         failureReason.ifPresent(reason -> loggingEventBuilderWithFields.addKeyValue(REASON, reason.getFieldValue()));
         loggingEventBuilderWithFields.log(message);
+        notifyGatewayMetrics.recordDependencyCall(
+                dependency, operation, channel, CallOutcome.TRANSIENT_FAILURE, failureReason);
     }
 
     private String failureDetailOf(final Optional<Integer> httpStatusCode, final Optional<FailureReason> failureReason) {

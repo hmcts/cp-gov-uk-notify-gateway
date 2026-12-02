@@ -44,6 +44,33 @@ without NG logging a `rejected` or `failed` outcome, so neither log rule sees it
   `Transient failure … abandoning for redelivery`, and dead-lettered by Service Bus once the queue's max
   delivery count is reached (the `rejected` line is only logged after a successful publish)
 
+## Metrics behind the log alerts
+
+Each line the log alerts count is also counted as a Micrometer counter (`metrics/NotifyGatewayMetrics.java`), so
+the alerts can move from log search to metric alerts. The alert rules have not moved yet; until they do, the log
+lines above remain the contract. The counter is incremented next to the log line, with the same enum values as
+tags.
+
+| Counter | Counted with | Tags |
+|---|---|---|
+| `ng.dependency.calls` | every line carrying `outcome` (calls to GOV.UK Notify, Microsoft 365, Blob Storage, Material) | `dependency`, `operation`, `channel`, `outcome`, `reason` (`none` when the log line has no `reason`) |
+| `ng.notifications.outcome` | every line carrying `notificationOutcome` | `reply_queue`, `outcome` (`rejected`/`failed`), `reason` (the `outcomeReason`), `channel` |
+
+Status codes, notification ids and recipients are not tags, to keep the number of series bounded.
+
+The counters are exported over OTLP/HTTP to an OpenTelemetry collector, which forwards them to Application
+Insights (`customMetrics`). Export is off unless the deployment sets:
+
+| Environment variable | Value |
+|---|---|
+| `OTEL_METRICS_ENABLED` | `true` |
+| `OTEL_METRICS_URL` | the collector's OTLP/HTTP metrics endpoint, e.g. `http://otel-collector.<namespace>.svc.cluster.local:4318/v1/metrics` |
+| `OTEL_RESOURCE_ATTRIBUTES` (optional, not normally needed) | extra resource attributes as `key=value,…`; they arrive as `customDimensions`. The collector already adds `k8s.namespace.name` (tells stacks apart), `k8s.cluster.name` and `deployment.environment.name` |
+
+Export defaults: delta temporality (`OTEL_METRICS_AGGREGATION_TEMPORALITY`) and one point per minute
+(`OTEL_METRICS_STEP`). `service.name` is `cp-gov-uk-notify-gateway` and becomes `cloud_RoleName`. Names keep their
+dots in Application Insights, e.g. `ng.dependency.calls`.
+
 ## Queue alerts
 
 These are covered by Azure Monitor metric alerts on the command queues (`queue_alerts` in the same repo). They notify
