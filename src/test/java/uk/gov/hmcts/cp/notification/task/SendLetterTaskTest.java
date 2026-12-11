@@ -1,6 +1,7 @@
 package uk.gov.hmcts.cp.notification.task;
 
 import ch.qos.logback.classic.spi.ILoggingEvent;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
@@ -20,6 +21,7 @@ import uk.gov.hmcts.cp.notification.logging.FailureReasonClassifier;
 import uk.gov.hmcts.cp.notification.logging.OutcomeReasonClassifier;
 import uk.gov.hmcts.cp.notification.material.MaterialAttachmentDownloader;
 import uk.gov.hmcts.cp.notification.material.MaterialAttachmentException;
+import uk.gov.hmcts.cp.notification.metrics.NotifyGatewayMetrics;
 import uk.gov.hmcts.cp.notification.sender.Attachment;
 import uk.gov.hmcts.cp.notification.sender.GovNotifyClient;
 import uk.gov.hmcts.cp.notification.sender.GovNotifyException;
@@ -85,6 +87,7 @@ class SendLetterTaskTest {
 
     private SendLetterTask task;
     private CapturedLogs taskLogs;
+    private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
 
     @BeforeEach
     void createTaskWithLegacyLetterRetryDurations() {
@@ -95,7 +98,8 @@ class SendLetterTaskTest {
                 aTransientFailurePolicy(statusService, taskRetrySchedule),
                 aFailedNotificationRecorder(statusService, taskRetrySchedule), taskRetrySchedule,
                 executionService, new CpTaskFactory(JsonMapper.builder().build(), clock), govNotifyFailureClassifier,
-                new FailureReasonClassifier(), new OutcomeReasonClassifier(), LEGACY_LETTER_RETRY_DURATIONS);
+                new FailureReasonClassifier(), new OutcomeReasonClassifier(), new NotifyGatewayMetrics(meterRegistry),
+                LEGACY_LETTER_RETRY_DURATIONS);
     }
 
     @BeforeEach
@@ -159,6 +163,20 @@ class SendLetterTaskTest {
             assertThat(fields.get("operation")).isEqualTo("send");
             assertThat(fields.get("channel")).isEqualTo("letter");
             assertThat(fields.get("outcome")).isEqualTo("succeeded");
+        }
+
+        @Test
+        void should_count_a_successful_letter_send_to_gov_uk_notify() {
+            aDownloadableLetter();
+            when(govNotifyClient.sendPrecompiledLetter(any(), any(), anyBoolean())).thenReturn(REFERENCE);
+
+            task.execute(sendLetterJob(false, 3));
+
+            final double sends = meterRegistry.get("ng.dependency.calls")
+                    .tags("dependency", "gov-uk-notify", "operation", "send", "channel", "letter",
+                            "outcome", "succeeded", "reason", "none")
+                    .counter().count();
+            assertThat(sends).isEqualTo(1.0);
         }
     }
 
@@ -232,6 +250,23 @@ class SendLetterTaskTest {
             assertThat(fields.get("channel")).isEqualTo("letter");
             assertThat(fields.get("outcome")).isEqualTo("permanent-failure");
             assertThat(fields.get("reason")).isEqualTo("no-response");
+        }
+
+        @Test
+        void should_count_a_gov_uk_notify_letter_send_that_got_no_response_as_a_permanent_failure() {
+            aDownloadableLetter();
+            final SocketTimeoutException socketTimeoutException = new SocketTimeoutException("Read timed out");
+            when(govNotifyClient.sendPrecompiledLetter(any(), any(), anyBoolean()))
+                    .thenThrow(new GovNotifyException(
+                            0, "java.net.SocketTimeoutException: Read timed out", socketTimeoutException));
+
+            task.execute(sendLetterJob(false, 5));
+
+            final double failures = meterRegistry.get("ng.dependency.calls")
+                    .tags("dependency", "gov-uk-notify", "operation", "send", "channel", "letter",
+                            "outcome", "permanent-failure", "reason", "no-response")
+                    .counter().count();
+            assertThat(failures).isEqualTo(1.0);
         }
 
         @Test
@@ -349,6 +384,20 @@ class SendLetterTaskTest {
             assertThat(fields.get("channel")).isEqualTo("letter");
             assertThat(fields.get("outcome")).isEqualTo("permanent-failure");
             assertThat(fields.containsKey("statusCode")).isFalse();
+        }
+
+        @Test
+        void should_count_a_permanent_material_letter_download_failure() {
+            when(materialAttachmentDownloader.download(LETTER_URL, notificationId))
+                    .thenThrow(MaterialAttachmentException.permanent("Material link is not on the Material service", null));
+
+            task.execute(sendLetterJob(false, 5));
+
+            final double failures = meterRegistry.get("ng.dependency.calls")
+                    .tags("dependency", "material", "operation", "download", "channel", "letter",
+                            "outcome", "permanent-failure", "reason", "none")
+                    .counter().count();
+            assertThat(failures).isEqualTo(1.0);
         }
     }
 
